@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YOUR NAME — Creative Archive</title>
+  <meta name="description" content="Personal digital archive of a design student." />
+
+  <!-- 폰트: Archivo(이름/제목), JetBrains Mono(작은 정보), Noto Sans KR(한글) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<!-- data-view: 현재 페이지(home / about / contact). script.js가 바꿔 줍니다. -->
+<body data-view="home" class="is-intro">
+
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+
+  <!-- ===================== 인트로 (최초 접속 시) ===================== -->
+  <div class="intro" id="intro" aria-hidden="true">
+    <div class="intro__top mono">
+      <span>SYS / ARCHIVE BOOT</span>
+      <button class="intro__skip mono" id="introSkip" type="button">[ SKIP — ESC ]</button>
+    </div>
+    <div class="intro__center">
+      <p class="intro__title">INITIALIZING<br />ARCHIVE<span class="blink">_</span></p>
+      <div class="intro__bar"><i id="introBar"></i></div>
+      <div class="intro__meta mono"><span id="introLog">MOUNTING /assets</span><span id="introPct">000%</span></div>
+    </div>
+  </div>
+
+  <!-- ===================== 화면 모서리 십자 좌표 ===================== -->
+  <div class="frame" aria-hidden="true">
+    <span class="cross tl"></span><span class="cross tr"></span>
+    <span class="cross bl"></span><span class="cross br"></span>
+  </div>
+
+  <!-- ===================== 상단 내비게이션 ===================== -->
+  <header class="hdr">
+    <a class="logo" href="#home" aria-label="홈으로">
+      <span class="logo__mark" id="logoMark">Y.N</span><span class="logo__sub mono">/ARCHIVE</span>
+    </a>
+    <div class="hdr__meta mono" aria-hidden="true">
+      <span id="hdrTag">CREATIVE ARCHIVE</span>
+      <span class="hdr__coord" id="coord">X 0000 · Y 0000</span>
+    </div>
+    <nav class="nav" aria-label="주 메뉴">
+      <span class="nav__ind" id="navInd" aria-hidden="true"></span>
+      <a href="#home" data-nav="home"><sup class="mono">01</sup>HOME</a>
+      <a href="#about" data-nav="about"><sup class="mono">02</sup>ABOUT</a>
+      <a href="#contact" data-nav="contact"><sup class="mono">03</sup>CONTACT</a>
+    </nav>
+  </header>
+
+  <main id="main">
+
+    <!-- ===================== HOME ===================== -->
+    <section class="view view--home is-active" id="view-home" data-view="home" aria-label="Home">
+
+      <!-- 메인: 큰 이름 -->
+      <div class="hero" id="hero">
+        <div class="hero__row mono">
+          <span>FILE NO. 000 — IDENTITY</span>
+          <span class="hero__tag">[ <b id="heroTag">CREATIVE ARCHIVE</b> ]</span>
+          <span class="hide-sm">REV. <span id="heroYear">2026</span>.__</span>
+        </div>
+
+        <h1 class="name" id="heroName" tabindex="-1" data-fit><!-- script.js가 이름을 채워요 --></h1>
+
+        <div class="hero__foot">
+          <p class="hero__intro">
+            <span id="heroIntro"></span>
+            <span class="ko" id="heroIntroKo"></span>
+          </p>
+          <dl class="hero__status mono">
+            <div><dt>STATUS</dt><dd>ARCHIVING_</dd></div>
+            <div><dt>FIELD</dt><dd id="heroField"></dd></div>
+            <div><dt>LOC</dt><dd id="heroLoc"></dd></div>
+          </dl>
+          <div class="hero__code">
+            <div class="barcode" data-barcode="IDENTITY-000"></div>
+            <span class="mono">ID—000 / <span id="heroTotal">000</span> FILES</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 작품 상세 (작품 클릭 시 HOME 안에서 전환) -->
+      <article class="detail" id="detail" aria-label="작품 상세" aria-hidden="true">
+        <div class="detail__bar mono">
+          <span id="dFileName">FILE NO. 000</span>
+          <span class="detail__nav">
+            <button type="button" id="dPrevWork" aria-label="이전 작품">←<span class="hide-sm"> PREV</span></button>
+            <button type="button" id="dNextWork" aria-label="다음 작품"><span class="hide-sm">NEXT </span>→</button>
+            <button type="button" class="detail__close" id="dClose" aria-label="닫기 (ESC)">[ <span class="hide-sm">CLOSE </span>× ]</button>
+          </span>
+        </div>
+
+        <div class="detail__grid">
+          <!-- 왼쪽: 이미지/영상 갤러리 -->
+          <div class="gallery" id="gallery">
+            <div class="gallery__stage" id="gStage"></div>
+            <div class="gallery__ctrl mono">
+              <button type="button" id="gPrev" aria-label="이전 이미지">←</button>
+              <span id="gCount" aria-live="polite">01 / 01</span>
+              <button type="button" id="gNext" aria-label="다음 이미지">→</button>
+              <span class="gallery__ticks" id="gTicks"></span>
+            </div>
+          </div>
+
+          <!-- 오른쪽: 작품 정보 -->
+          <div class="info" id="info">
+            <p class="info__id mono tr" id="dId"></p>
+            <h2 class="info__title" id="dTitle" tabindex="-1"></h2>
+            <dl class="info__meta mono tr" id="dMeta"></dl>
+            <div class="info__block tr">
+              <h3 class="mono">INTENT / 제작 의도</h3>
+              <p id="dIntent"></p>
+            </div>
+            <div class="info__block tr">
+              <h3 class="mono">PROCESS / 제작 과정</h3>
+              <ol id="dProcess"></ol>
+            </div>
+            <p class="info__end mono tr">— END OF FILE <span id="dEnd"></span></p>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ===================== ABOUT ===================== -->
+    <section class="view view--about" id="view-about" data-view="about" aria-label="About">
+      <div class="about">
+        <div class="about__head">
+          <p class="mono rv" style="--i:0">FILE NO. 001 — PROFILE.DAT</p>
+          <h2 class="about__big rv" style="--i:1" tabindex="-1" data-fit>PROFILE<span class="accent">_</span></h2>
+          <p class="mono about__mod rv" style="--i:2">LAST MODIFIED <span id="aDate"></span></p>
+        </div>
+
+        <div class="about__main">
+          <figure class="portrait rv" style="--i:2">
+            <div class="portrait__img">
+              <img id="aPhoto" src="" alt="" width="900" height="1125" loading="lazy" decoding="async" />
+              <span class="portrait__cross" aria-hidden="true"></span>
+            </div>
+            <figcaption class="mono"><span>FIG. 01</span><span>PORTRAIT.JPG</span></figcaption>
+          </figure>
+
+          <div class="about__intro">
+            <p class="about__statement rv" style="--i:3" id="aStatement"></p>
+            <p class="about__ko rv" style="--i:4" id="aStatementKo"></p>
+            <dl class="datafile mono rv" style="--i:5" id="aData"></dl>
+          </div>
+        </div>
+
+        <!-- 섹션들: [인덱스 라벨 | 내용] 에디토리얼 레이아웃 -->
+        <div class="sec rv" style="--i:6">
+          <p class="sec__label mono">§ 02 — INTERESTS</p>
+          <ul class="tags" id="aInterests"></ul>
+        </div>
+
+        <div class="sec rv" style="--i:7">
+          <p class="sec__label mono">§ 03 — PHILOSOPHY</p>
+          <div>
+            <p class="quote" id="aPhilo"></p>
+            <p class="about__ko" id="aPhiloKo"></p>
+          </div>
+        </div>
+
+        <div class="sec rv" style="--i:8">
+          <p class="sec__label mono">§ 04 — TOOLS</p>
+          <div class="tools" id="aTools"></div>
+        </div>
+
+        <div class="sec rv" style="--i:9">
+          <p class="sec__label mono">§ 05 — PROJECTS &amp; ACTIVITIES</p>
+          <div>
+            <table class="log mono" id="aLog">
+              <thead><tr><th>YEAR</th><th>TITLE</th><th>TYPE</th><th>ROLE</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p class="note mono">* 위 내용은 임시 데이터입니다. projects.js 에서 수정하세요.</p>
+          </div>
+        </div>
+
+        <footer class="pagefoot mono">
+          <div class="barcode" data-barcode="PROFILE-001"></div>
+          <span>END OF PROFILE.DAT</span>
+          <a href="#contact">NEXT FILE → CONTACT</a>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ===================== CONTACT ===================== -->
+    <section class="view view--contact" id="view-contact" data-view="contact" aria-label="Contact">
+      <div class="contact">
+        <div class="contact__top mono rv" style="--i:0">
+          <span>FILE NO. 999 — CONTACT</span>
+          <span>LOCAL TIME <b id="clock">--:--:--</b> KST</span>
+        </div>
+
+        <h2 class="contact__big" tabindex="-1" data-fit>
+          <span class="line rv" style="--i:1">LET'S</span>
+          <span class="line rv" style="--i:2">CONNECT<span class="accent">→</span></span>
+        </h2>
+
+        <ul class="links" id="cLinks"><!-- projects.js의 contacts로 생성 --></ul>
+
+        <div class="contact__foot mono rv" style="--i:7">
+          <div class="barcode" data-barcode="CONNECT-999"></div>
+          <span>END OF ARCHIVE — THANK YOU FOR VISITING</span>
+          <span>[ <span id="cYear">2026</span> ]</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================== 하단 작품 캐러셀 (도크) ===================== -->
+  <div class="dock" id="dock">
+    <div class="dock__bar">
+      <div class="filters mono" id="filters" role="group" aria-label="카테고리 필터"></div>
+      <div class="dock__count mono" aria-live="polite">
+        <span class="hide-sm">INDEX</span> <b id="cur">001</b> / <span id="tot">012</span>
+      </div>
+    </div>
+    <div class="strip" id="strip" role="region" aria-roledescription="carousel" aria-label="작품 목록 — 좌우 화살표로 이동, Enter로 열기">
+      <div class="track" id="track"></div>
+    </div>
+  </div>
+
+  <!-- 마우스 커서 라벨 (OPEN FILE) -->
+  <div class="cursor mono" id="cursor" aria-hidden="true"><span id="cursorText">OPEN FILE</span></div>
+
+  <!-- 작품 확대 전환에 쓰이는 임시 레이어 -->
+  <div class="flyer" id="flyer" aria-hidden="true"><img alt="" /></div>
+
+  <!-- 스크립트: 데이터 → 동작 순서로 불러와요 -->
+  <script src="projects.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
