@@ -99,31 +99,30 @@
         </div>
 
         <div class="detail__grid">
-          <!-- 왼쪽: 이미지/영상 갤러리 -->
+          <!-- 왼쪽(65%): 이미지/영상 갤러리 — 레이어를 겹쳐 마스크 전환 -->
           <div class="gallery" id="gallery">
-            <div class="gallery__stage" id="gStage"></div>
-            <div class="gallery__ctrl mono">
-              <button type="button" id="gPrev" aria-label="이전 이미지">←</button>
+            <div class="stage" id="gStage"></div>
+            <div class="gallery__ctrl mono" id="gCtrl">
               <span id="gCount" aria-live="polite">01 / 01</span>
+              <button type="button" id="gPrev" aria-label="이전 이미지">←</button>
               <button type="button" id="gNext" aria-label="다음 이미지">→</button>
-              <span class="gallery__ticks" id="gTicks"></span>
             </div>
           </div>
 
-          <!-- 오른쪽: 작품 정보 -->
+          <!-- 오른쪽(35%): 작품 정보 — --s 값 순서대로 시간차 등장 -->
           <div class="info" id="info">
-            <p class="info__id mono tr" id="dId"></p>
-            <h2 class="info__title" id="dTitle" tabindex="-1"></h2>
-            <dl class="info__meta mono tr" id="dMeta"></dl>
-            <div class="info__block tr">
+            <p class="info__id mono seq" style="--s:1" id="dId"></p>
+            <h2 class="info__title seq" style="--s:2" id="dTitle" tabindex="-1"></h2>
+            <dl class="info__meta mono seq" style="--s:3" id="dMeta"></dl>
+            <div class="info__block seq" style="--s:4">
               <h3 class="mono">INTENT / 제작 의도</h3>
               <p id="dIntent"></p>
             </div>
-            <div class="info__block tr">
+            <div class="info__block seq" style="--s:5">
               <h3 class="mono">PROCESS / 제작 과정</h3>
               <ol id="dProcess"></ol>
             </div>
-            <p class="info__end mono tr">— END OF FILE <span id="dEnd"></span></p>
+            <p class="info__end mono seq" style="--s:6">— END OF FILE <span id="dEnd"></span></p>
           </div>
         </div>
       </article>
@@ -218,14 +217,22 @@
 
   <!-- ===================== 하단 작품 캐러셀 (도크) ===================== -->
   <div class="dock" id="dock">
-    <div class="dock__bar">
-      <div class="filters mono" id="filters" role="group" aria-label="카테고리 필터"></div>
-      <div class="dock__count mono" aria-live="polite">
-        <span class="hide-sm">INDEX</span> <b id="cur">001</b> / <span id="tot">012</span>
+    <!-- dock__inner: 상세 화면에서 서랍처럼 접히고 펼쳐지는 부분 -->
+    <div class="dock__inner" id="dockInner">
+      <!-- 캐러셀이 접혔을 때 화면 맨 아래에 남는 트리거 (마우스를 가져가거나 터치하면 열림) -->
+      <button class="peek mono" id="peek" type="button" aria-controls="strip" aria-expanded="true">
+        <span>PROJECT INDEX</span>
+        <span><i class="peek__arrow" aria-hidden="true">↑</i></span>
+      </button>
+      <div class="dock__bar">
+        <div class="filters mono" id="filters" role="group" aria-label="카테고리 필터"></div>
+        <div class="dock__count mono" aria-live="polite">
+          <span class="hide-sm">INDEX</span> <b id="cur">001</b> / <span id="tot">012</span>
+        </div>
       </div>
-    </div>
-    <div class="strip" id="strip" role="region" aria-roledescription="carousel" aria-label="작품 목록 — 좌우 화살표로 이동, Enter로 열기">
-      <div class="track" id="track"></div>
+      <div class="strip" id="strip" role="region" aria-roledescription="carousel" aria-label="작품 목록 — 좌우 화살표로 이동, Enter로 열기">
+        <div class="track" id="track"></div>
+      </div>
     </div>
   </div>
 

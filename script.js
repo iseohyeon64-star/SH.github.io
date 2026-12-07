@@ -2,11 +2,11 @@
    script.js — 사이트의 "동작"
    --------------------------------------------------------------------------
    목차
-   0. 공통 도구
+   0. 공통 도구 / 0-1. 모션 시스템 (스프링 · 하나의 rAF 루프)
    1. 데이터를 화면에 채우기 (projects.js → HTML)
    2. 인트로 (INITIALIZING ARCHIVE)
    3. 하단 무한 캐러셀 (드래그 · 관성 · 휠 · 스와이프 · 키보드)
-   4. 작품 상세 화면 (FLIP 확대 전환 · 갤러리)
+   4. 작품 상세 화면 (FLIP 확대 · 마스크 이미지 전환 · 갤러리)
    5. 페이지 전환 & 주소(#about 등) 관리
    6. 커서 라벨 · 좌표 · 시계 등 작은 디테일
    7. 시작!
@@ -44,6 +44,72 @@
   // 썸네일: thumb 가 없으면 첫 번째 이미지(또는 영상 포스터)를 사용
   const thumbOf = (p) => p.thumb || (p.media.find((m) => m.type === 'image') || {}).src || (p.media[0] || {}).poster || '';
   const visualOf = (m) => (m.type === 'video' ? m.poster : m.src) || '';
+
+
+  /* ======================================================================
+     0-1. 모션 시스템
+     ----------------------------------------------------------------------
+     · Ticker : 화면을 그리는 루프(requestAnimationFrame)를 하나로 모아서
+                여러 움직임이 "같은 프레임"에 계산되게 해요. (따로 노는 현상 방지)
+     · spring : 목표값을 향해 부드럽게 따라가는 값. 움직이는 도중에 목표가 바뀌어도
+                현재 위치와 속도에서 자연스럽게 방향을 바꿔요. (끊김/튐 방지)
+     ====================================================================== */
+  const EASE = 'cubic-bezier(.22,1,.36,1)';      // power3.out 계열
+  const EASE_IO = 'cubic-bezier(.7,0,.2,1)';     // 이미지 마스크 전환용
+  const easeIO = (t) => (t < .5 ? 8 * t ** 4 : 1 - ((-2 * t + 2) ** 4) / 2);
+
+  const Ticker = (() => {
+    let jobs = [], running = false, last = 0;
+    const remove = (j) => { jobs = jobs.filter((x) => x !== j); };
+    function loop(t) {
+      const dt = Math.min(0.05, Math.max(0, (t - last) / 1000));
+      last = t;
+      for (const j of jobs.slice()) if (j.fn(dt, t) === false) remove(j);
+      if (jobs.length) requestAnimationFrame(loop);
+      else running = false;
+    }
+    return {
+      // order가 작은 것부터 실행 (레이아웃을 바꾸는 쪽 → 위치를 읽는 쪽 순서)
+      add(fn, order = 0) {
+        const j = { fn, order };
+        jobs.push(j);
+        jobs.sort((a, b) => a.order - b.order);
+        if (!running) { running = true; last = performance.now(); requestAnimationFrame(loop); }
+        return () => remove(j);
+      },
+    };
+  })();
+
+  // 임계 감쇠 스프링: 튕기지 않고 목표에 부드럽게 도착
+  function spring(initial, onUpdate, omega = 8) {
+    let x = initial, v = 0, target = initial, stop = null;
+    function step(dt) {
+      const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+      for (let i = 0; i < n; i++) {
+        const a = -omega * omega * (x - target) - 2 * omega * v;
+        v += a * h;
+        x += v * h;
+      }
+      if (Math.abs(x - target) < 0.0008 && Math.abs(v) < 0.002) {
+        x = target; v = 0; stop = null; onUpdate();
+        return false;
+      }
+      onUpdate();
+    }
+    return {
+      get value() { return x; },
+      to(t, instant = false) {
+        target = t;
+        if (instant || reduced()) {
+          x = t; v = 0;
+          if (stop) { stop(); stop = null; }
+          onUpdate();
+          return;
+        }
+        if (!stop) stop = Ticker.add(step, 0);
+      },
+    };
+  }
 
 
   /* ======================================================================
@@ -193,7 +259,8 @@
     let down = false, dragging = false, pointerId = null;
     let sx = 0, lx = 0, samples = [];
     let suppressClick = false;
-    let hover = false, focusIn = false, holdUntil = 0, paused = false;
+    let hover = false, focusIn = false, holdUntil = 0, paused = false, hidden = false;
+    let onRelease = () => { };
     let hoverId = null, activeId = null, shownId = '';
     let onOpen = () => { };
 
@@ -252,7 +319,7 @@
     }
 
     const isPaused = () =>
-      paused || hover || focusIn || down || reduced() || document.hidden ||
+      paused || hidden || hover || focusIn || down || reduced() || document.hidden ||
       body.classList.contains('is-intro') || performance.now() < holdUntil;
 
     // 매 프레임 실행되는 움직임 계산
@@ -275,7 +342,7 @@
         // 자동 이동 (부드럽게 가속/감속)
         const speed = cssNum('--carousel-speed', 26) / 1000;
         const want = isPaused() ? 0 : -speed;
-        auto += (want - auto) * Math.min(1, dt * 0.004);
+        auto += (want - auto) * Math.min(1, dt * 0.0025);   // 조작이 끝나면 천천히 다시 흘러가기 시작
         if (Math.abs(auto) < 0.0005 && want === 0) auto = 0;
         pos += auto * dt;
         if (span) pos = ((pos % span) + span) % span;   // 숫자가 무한히 커지지 않게
@@ -340,6 +407,7 @@
       }
       dragging = false;
       holdUntil = performance.now() + 1500;
+      onRelease(e);
     };
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
@@ -453,6 +521,9 @@
       findThumb,
       ensureVisibleId(id) { const el = els.slice(0, list.length).find((e) => e.dataset.id === id); if (el) ensureVisible(el); },
       setPaused(v) { paused = v; },
+      setHidden(v) { hidden = v; },                 // 접혀 있는 동안 자동 이동 정지
+      isBusy: () => down,                           // 드래그(누르고 있는) 중인지
+      onRelease(fn) { onRelease = fn; },
       hold(ms) { holdUntil = Math.max(holdUntil, performance.now() + ms); },
       onOpen(fn) { onOpen = fn; },
       swap(fn) {   // 필터 변경 시 살짝 사라졌다가 다시 등장
@@ -491,200 +562,356 @@
 
   /* ======================================================================
      4. 작품 상세 화면
+     ----------------------------------------------------------------------
+     · HOME에서 처음 열 때   : 썸네일이 큰 이미지로 확대 (FLIP)
+     · 상세에서 다른 작품으로 : 기존 이미지 위로 새 이미지가 마스크로 덮이며 등장
+                              (PREV는 왼쪽에서, NEXT는 오른쪽에서)
+     · 텍스트               : 살짝 사라졌다가 번호 → 제목 → 메타 → 설명 순서로 등장
+     · 빠르게 연속 클릭해도   : token(번호표)으로 마지막 요청만 반영
      ====================================================================== */
   const Detail = (() => {
     const view = $('#view-home');
     const det = $('#detail');
     const stage = $('#gStage');
+    const ctrl = $('#gCtrl');
     const flyer = $('#flyer');
     const fimg = flyer.querySelector('img');
     const titleEl = $('#dTitle');
 
-    let cur = null;         // 현재 열린 작품
-    let gi = 0;             // 갤러리 현재 번호
+    let cur = null;          // 현재 작품
+    let gi = 0;              // 갤러리 번호
     let isOpen = false;
-    let source = null;      // 클릭한 썸네일
-    let token = 0;          // 빠르게 연속 클릭할 때 이전 애니메이션 무시용
+    let source = null;       // 클릭한 썸네일
+    let token = 0;           // 마지막 요청 번호 (연속 클릭 대비)
+    let gtoken = 0;          // 갤러리 넘김 번호
+    let nextDir = null;      // PREV/NEXT 버튼이 알려주는 방향
+    let textTimer = 0;
+    let front = null;        // 지금 보이는 이미지 레이어
+    let pending = null;      // 진행 중인 마스크 전환
 
     det.inert = true;
+    const FLIP_DUR = () => (reduced() ? 0 : cssNum('--flip-dur', 780));
+    const IMG_DUR = () => (reduced() ? 0 : cssNum('--img-dur', 900));
+    // 큰 이미지 정렬 기준: 가로 가운데(.5), 위쪽(0) — style.css의 object-position: 50% 0 과 같아야 해요
+    const ax = () => .5;
 
-    const flipDur = () => (reduced() ? 0 : cssNum('--flip-dur', 820));
-
-    // 이미지가 상자 안에 "contain"으로 들어갔을 때의 실제 위치
-    function containRect(box, w, h) {
-      if (!w || !h) return { left: box.left, top: box.top, width: box.width, height: box.height };
-      const s = Math.min(box.width / w, box.height / h);
-      const width = w * s, height = h * s;
-      return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
-    }
-    function loadSize(src) {
+    /* ---------- 이미지 미리 불러오기 (깜빡임 방지) ---------- */
+    const sizes = new Map();
+    function preload(src) {
+      if (!src) return Promise.resolve([0, 0]);
+      if (sizes.has(src)) return Promise.resolve(sizes.get(src));
       return new Promise((res) => {
         const img = new Image();
-        const t = setTimeout(() => res([0, 0]), 700);
-        img.onload = () => { clearTimeout(t); res([img.naturalWidth, img.naturalHeight]); };
-        img.onerror = () => { clearTimeout(t); res([0, 0]); };
+        let done = false;
+        const fin = (v) => { if (done) return; done = true; if (v[0]) sizes.set(src, v); res(v); };
+        img.onload = () => {
+          const ok = () => fin([img.naturalWidth, img.naturalHeight]);
+          img.decode ? img.decode().then(ok, ok) : ok();
+        };
+        img.onerror = () => fin([0, 0]);
+        setTimeout(() => fin([0, 0]), 1500);
         img.src = src;
       });
     }
-    const box = (r) => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    // 현재 작품의 모든 이미지 + 앞뒤 작품의 첫 이미지를 미리 받아 두기
+    function warm(p) {
+      p.media.forEach((m) => preload(visualOf(m)));
+      const l = Carousel.list().length ? Carousel.list() : projects;
+      const i = l.findIndex((x) => x.id === p.id);
+      if (i >= 0) [l[(i + 1) % l.length], l[(i - 1 + l.length) % l.length]].forEach((q) => q && q.media[0] && preload(visualOf(q.media[0])));
+    }
 
-    // 레이어 하나를 A 위치에서 B 위치로 움직이는 FLIP 전환
-    async function fly(src, from, to, dur) {
+    /* ---------- 위치 계산 ---------- */
+    // 이미지가 상자 안에 contain으로 들어갔을 때의 실제 위치 (axv/ayv: 정렬 기준 0~1)
+    function containRect(box, w, h, axv = .5, ayv = .5) {
+      if (!w || !h) return { left: box.left, top: box.top, width: box.width, height: box.height };
+      const s = Math.min(box.width / w, box.height / h);
+      const width = w * s, height = h * s;
+      return { left: box.left + (box.width - width) * axv, top: box.top + (box.height - height) * ayv, width, height };
+    }
+    const lerpRect = (a, b, e) => ({
+      left: a.left + (b.left - a.left) * e, top: a.top + (b.top - a.top) * e,
+      width: a.width + (b.width - a.width) * e, height: a.height + (b.height - a.height) * e,
+    });
+    const setBox = (r) => {
+      flyer.style.left = r.left + 'px'; flyer.style.top = r.top + 'px';
+      flyer.style.width = r.width + 'px'; flyer.style.height = r.height + 'px';
+    };
+
+    /* ---------- FLIP: 썸네일 ↔ 큰 이미지 ----------
+       도착 위치(toFn)를 매 프레임 다시 읽어서, 캐러셀이 접히며 영역이 커지는 중에도
+       정확한 자리로 따라가요. (Ticker 순서 1 = 레이아웃 변경 다음에 실행) */
+    let flyStop = null, flyRect = null;
+    function abortFly() {
+      if (flyStop) { flyStop(); flyStop = null; }
+      flyer.getAnimations().forEach((a) => a.cancel());
+      flyer.style.display = 'none';
+      flyRect = null;
+    }
+    function fly(src, from, toFn, dur) {
+      abortFly();
       fimg.src = src;
-      flyer.style.display = 'block';
       flyer.style.opacity = '1';
-      const anim = flyer.animate([box(from), box(to)], { duration: dur, easing: 'cubic-bezier(.76,0,.24,1)', fill: 'forwards' });
-      try { await anim.finished; } catch (e) { }
-      return anim;
+      setBox(from);
+      flyRect = from;
+      flyer.style.display = 'block';
+      return new Promise((res) => {
+        let t0 = null, done = false;
+        const stopJob = Ticker.add((dt, t) => {
+          if (t0 === null) t0 = t;
+          const p = clamp((t - t0) / dur, 0, 1);
+          flyRect = lerpRect(from, toFn(), easeIO(p));
+          setBox(flyRect);
+          if (p >= 1 && !done) { done = true; res(true); }
+        }, 1);
+        flyStop = () => { stopJob(); if (!done) { done = true; res(false); } };
+      });
     }
     function hideFlyer(delay = 0) {
+      const mine = flyStop;
       setTimeout(() => {
-        const a = flyer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' });
-        a.onfinish = () => { flyer.getAnimations().forEach((x) => x.cancel()); flyer.style.display = 'none'; };
+        if (mine !== flyStop || !mine) return;
+        const a = flyer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards' });
+        a.onfinish = () => { if (mine === flyStop) abortFly(); };
       }, delay);
     }
 
-    // 작품 정보 채우기
-    function fill(p) {
-      const n = p.media.length;
+    /* ---------- 이미지 레이어 & 마스크 전환 ---------- */
+    function makeLayer(m) {
+      const el = document.createElement('div');
+      el.className = 'layer';
+      if (m.type === 'video') {
+        const v = document.createElement('video');
+        v.src = m.src; v.muted = true; v.loop = true; v.playsInline = true; v.controls = true; v.preload = 'auto';
+        if (m.poster) v.poster = m.poster;
+        v.setAttribute('aria-label', m.alt || '');
+        el.appendChild(v);
+      } else {
+        const img = new Image();
+        img.src = m.src; img.alt = m.alt || ''; img.decoding = 'async'; img.draggable = false;
+        el.appendChild(img);
+      }
+      return el;
+    }
+    // 진행 중인 전환을 즉시 끝난 상태로 정리 (연속 클릭 시 충돌 방지)
+    function settle() {
+      if (!pending) return;
+      pending.anims.forEach((a) => a.cancel());
+      pending.old.remove();
+      pending = null;
+    }
+    // 새 레이어를 기존 레이어 위에 올리고, clip-path 마스크로 드러내기
+    function present(m, dir, dur) {
+      settle();
+      const layer = makeLayer(m);
+      stage.appendChild(layer);
+      const old = front;
+      front = layer;
+      $$('video', stage).forEach((v) => { if (v.parentNode !== layer) v.pause(); });
+      const vid = $('video', layer);
+      if (vid && !reduced()) vid.play().catch(() => { });
+      if (!old) return;
+      if (!dur) { old.remove(); return; }
+      const s = dir < 0 ? -1 : 1;
+      const anims = [
+        layer.animate([{ clipPath: s > 0 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0%)' }],
+          { duration: dur, easing: EASE_IO }),
+        layer.firstElementChild.animate([{ transform: `translate3d(${s * 5}%,0,0)`, opacity: .7 }, { transform: 'none', opacity: 1 }],
+          { duration: dur * 1.15, easing: EASE }),
+        old.animate([{ transform: 'none', opacity: 1 }, { transform: `translate3d(${-s * 2}%,0,0)`, opacity: .55 }],
+          { duration: dur, easing: EASE_IO, fill: 'forwards' }),
+      ];
+      const mine = { anims, old };
+      pending = mine;
+      anims[0].finished.then(() => { if (pending === mine) { old.remove(); pending = null; } }, () => { });
+    }
+
+    /* ---------- 텍스트 ---------- */
+    function writeBar(p) {
       const first = p.media[0] || {};
-      const ext = ((first.src || '').split('.').pop() || 'file').toUpperCase();   // 첫 번째 미디어의 확장자
+      const ext = ((first.src || '').split('.').pop() || 'file').toUpperCase();
       $('#dFileName').textContent = `FILE NO. ${p.id} — ${p.file.toUpperCase()}.${ext}`;
+    }
+    function writeText(p) {
       $('#dId').textContent = `${p.id}_${p.category} / ${pad(p.index + 1)} OF ${pad(TOTAL)}`;
-      titleEl.innerHTML = p.title.split(/\s+/).map((w, i) => `<span class="w"><span style="--n:${i}">${esc(w)}</span></span>`).join(' ');
+      titleEl.textContent = p.title;
       $('#dMeta').innerHTML = [
-        ['CATEGORY', p.category], ['YEAR', p.year], ['TOOLS', (p.tools || []).join(', ')],
-        ['FILE', `${p.file}.${ext.toLowerCase()}`], ['MEDIA', `${pad(n, 2)} ITEM${n > 1 ? 'S' : ''}`],
-      ].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+        ['CATEGORY', p.category], ['YEAR', p.year], ['TOOLS', (p.tools || []).join(', '), 'wide'],
+      ].map(([k, v, c]) => `<div${c ? ` class="${c}"` : ''}><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
       $('#dIntent').textContent = p.intent || '';
       $('#dProcess').innerHTML = (p.process || []).map((s) => `<li>${esc(s)}</li>`).join('');
       $('#dEnd').textContent = p.id;
-      $$('.tr', det).forEach((el, i) => el.style.setProperty('--i', i));
       $('#info').scrollTop = 0;
       det.scrollTop = 0;
-
-      // 갤러리
-      stage.innerHTML = p.media.map((m, i) => {
-        const inner = m.type === 'video'
-          ? `<video src="${esc(m.src)}" ${m.poster ? `poster="${esc(m.poster)}"` : ''} muted loop playsinline preload="metadata" controls aria-label="${esc(m.alt || p.title)}"></video>`
-          : `<img src="${esc(m.src)}" alt="${esc(m.alt || p.title)}" loading="${i === 0 ? 'eager' : 'lazy'}" decoding="async" draggable="false">`;
-        return `<div class="g-item" data-i="${i}">${inner}</div>`;
-      }).join('');
-      $('#gTicks').innerHTML = n > 1 ? p.media.map((_, i) => `<button type="button" data-g="${i}" aria-label="${i + 1}번째 이미지"></button>`).join('') : '';
-      $('#gPrev').disabled = $('#gNext').disabled = n < 2;
-      gi = 0;
-      show(0);
+      updateCount(p);
     }
-
-    // 갤러리 i번째 보여주기
-    function show(i) {
-      if (!cur) return;
-      const n = cur.media.length;
-      const dir = i >= gi ? 1 : -1;   // 넘기는 방향
-      gi = (i + n) % n;
-      $$('.g-item', stage).forEach((el, k) => {
-        el.style.setProperty('--from', dir > 0 ? '4%' : '-4%');
-        const on = k === gi;
-        el.classList.toggle('is-on', on);
-        el.setAttribute('aria-hidden', !on);
-        const v = $('video', el);
-        if (v) { if (on && !reduced()) v.play().catch(() => { }); else v.pause(); }
-      });
+    function updateCount(p = cur) {
+      if (!p) return;
+      const n = p.media.length;
       $('#gCount').textContent = `${pad(gi + 1, 2)} / ${pad(n, 2)}`;
-      $$('#gTicks button').forEach((b, k) => b.classList.toggle('is-on', k === gi));
+      ctrl.classList.toggle('is-single', n < 2);
+    }
+    // 새 텍스트를 아래(+10px)에서 시간차로 등장
+    function showText(p, base) {
+      clearTimeout(textTimer);
+      writeText(p);
+      det.style.setProperty('--seq-base', base + 's');
+      det.classList.add('is-reset');
+      det.classList.remove('is-out', 'is-in');
+      void det.offsetWidth;                  // 시작 위치 확정
+      det.classList.remove('is-reset');
+      det.classList.add('is-in');
+    }
+    // 기존 텍스트를 위로 살짝 사라지게 한 뒤 새 텍스트로 교체
+    function swapText(p, my) {
+      clearTimeout(textTimer);
+      if (reduced()) { showText(p, 0); return; }
+      det.classList.remove('is-in');
+      det.classList.add('is-out');
+      textTimer = setTimeout(() => { if (my === token) showText(p, .08); }, 200);
     }
 
+    // 리스트 안에서 두 작품의 방향 (가까운 쪽)
+    function dirBetween(a, b) {
+      const l = Carousel.list().length ? Carousel.list() : projects;
+      const i = l.findIndex((x) => x.id === a.id), j = l.findIndex((x) => x.id === b.id);
+      if (i < 0 || j < 0) return b.index >= a.index ? 1 : -1;
+      let d = j - i;
+      if (Math.abs(d) > l.length / 2) d -= Math.sign(d) * l.length;
+      return d >= 0 ? 1 : -1;
+    }
+
+    /* ---------- 열기 ---------- */
     async function open(id) {
       const p = byId.get(id);
       if (!p || (isOpen && cur && cur.id === id)) return;
       const my = ++token;
-      const wasOpen = isOpen;
-      const thumb = Carousel.findThumb(id, source);
+      const first = !isOpen;
+      const prev = cur;
+      const dir = nextDir != null ? nextDir : prev ? dirBetween(prev, p) : 1;
+      nextDir = null;
+      const thumb = first && !Dock.collapsed ? Carousel.findThumb(id, source) : null;
       source = null;
 
+      cur = p; gi = 0; gtoken++;
       isOpen = true;
       det.inert = false;
       det.setAttribute('aria-hidden', 'false');
       body.classList.add('detail-open');
       Carousel.markActive(id);
-      Carousel.hold(flipDur() + 600);
+      Carousel.hold(900);
+      writeBar(p);
+      warm(p);
+      const m = p.media[0] || {};
+      const src = visualOf(m) || thumbOf(p);
 
-      if (wasOpen) {            // 다른 작품으로 바로 이동: 기존 텍스트 먼저 퇴장
-        det.classList.remove('is-in');
-        stage.classList.add('is-hidden');
-        await wait(reduced() ? 0 : 260);
+      // ① 상세 화면에서 다른 작품으로 이동 — 절제된 마스크 전환
+      if (!first) {
+        if (flyStop) { abortFly(); stage.classList.remove('is-hidden'); }
+        swapText(p, my);
+        Dock.onSwitch();
+        await preload(src);
         if (my !== token) return;
+        present(m, dir, IMG_DUR());
+        return;
       }
 
-      cur = p;
-      fill(p);
-      stage.classList.add('is-hidden');
+      // ② HOME에서 처음 열기 — 썸네일 확대(FLIP) + 캐러셀 접힘이 동시에
+      Dock.enterDetail();
       view.classList.add('is-detail');
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const [w, h] = await preload(src);
       if (my !== token) return;
-      det.classList.add('is-in');
+      settle();
+      stage.textContent = '';
+      front = null;
+      present(m, 0, 0);
+      showText(p, thumb && FLIP_DUR() ? .3 : .12);
 
-      const dur = flipDur();
-      const src = visualOf(p.media[0] || {}) || thumbOf(p);
-      if (thumb && dur) {
-        // ★ FLIP: 썸네일 위치 → 큰 이미지 위치로 확대
-        const from = $('.c-media', thumb).getBoundingClientRect();
-        const [w, h] = await loadSize(src);
-        if (my !== token) return;
-        const to = containRect(stage.getBoundingClientRect(), w, h);
-        await fly(src, from, to, dur);
-        if (my !== token) return;
+      if (thumb && w && FLIP_DUR()) {
+        stage.classList.add('is-hidden');
+        const tb = $('.c-media', thumb).getBoundingClientRect();
+        const ok = await fly(src, containRect(tb, w, h), () => containRect(stage.getBoundingClientRect(), w, h, ax(), 0), FLIP_DUR());
+        if (!ok || my !== token) return;
         stage.classList.remove('is-hidden');
-        hideFlyer(380);
+        hideFlyer(180);
       } else {
         stage.classList.remove('is-hidden');
+        if (!reduced()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: EASE });
       }
-      setTimeout(() => { if (my === token) titleEl.focus({ preventScroll: true }); }, 60);
+      setTimeout(() => { if (my === token) titleEl.focus({ preventScroll: true }); }, 80);
     }
 
+    /* ---------- 닫기 ---------- */
     async function close(instant = false) {
       if (!isOpen) return;
       const my = ++token;
       isOpen = false;
       const p = cur;
+      clearTimeout(textTimer);
+      const midFlight = flyRect;              // 확대 도중 닫으면 현재 위치에서 되돌아감
+      Dock.leaveDetail();
       det.classList.remove('is-in');
+      det.classList.add('is-out');
       det.setAttribute('aria-hidden', 'true');
       det.inert = true;
       body.classList.remove('detail-open');
-      $$('video', stage).forEach((v) => v.pause());
       Carousel.markActive(null);
+      $$('video', stage).forEach((v) => v.pause());
 
-      const dur = instant ? 0 : flipDur();
-      const thumb = dur && p ? Carousel.findThumb(p.id) : null;
-      const curItem = $$('.g-item', stage)[gi];
-      const media = curItem && (curItem.querySelector('img') || curItem.querySelector('video'));
+      const m = p && p.media[gi];
+      const src = m ? visualOf(m) : '';
+      const size = sizes.get(src);
+      const thumb = !instant && !reduced() && p ? Carousel.findThumb(p.id) : null;
 
-      if (thumb && media) {
-        // ★ 반대 방향 FLIP: 큰 이미지 → 썸네일 위치로 축소
-        Carousel.hold(dur + 600);
-        const nw = media.naturalWidth || media.videoWidth, nh = media.naturalHeight || media.videoHeight;
-        const from = containRect(stage.getBoundingClientRect(), nw, nh);
-        const src = media.currentSrc && media.tagName === 'IMG' ? media.currentSrc : visualOf(p.media[gi]);
+      if (thumb && size && (front || midFlight)) {
+        const from = midFlight || containRect(stage.getBoundingClientRect(), size[0], size[1], ax(), 0);
+        settle();
         stage.classList.add('is-hidden');
-        setTimeout(() => { if (my === token) view.classList.remove('is-detail'); }, dur * 0.25);
-        await fly(src, from, $('.c-media', thumb).getBoundingClientRect(), dur * 0.85);
-        hideFlyer(0);
+        setTimeout(() => { if (my === token) view.classList.remove('is-detail'); }, 100);
+        // 올라오는 캐러셀 속 썸네일 위치를 매 프레임 따라감
+        const ok = await fly(src, from, () => containRect($('.c-media', thumb).getBoundingClientRect(), size[0], size[1]), FLIP_DUR() * .95);
+        if (ok && my === token) hideFlyer(0);
       } else {
+        abortFly();
         view.classList.remove('is-detail');
       }
-      if (my === token) { stage.classList.remove('is-hidden'); cur = null; }
+      // 화면이 완전히 사라진 뒤 정리
+      setTimeout(() => {
+        if (my !== token || isOpen) return;
+        settle();
+        stage.textContent = '';
+        front = null;
+        stage.classList.remove('is-hidden');
+        det.classList.remove('is-out');
+        cur = null;
+      }, 450);
+    }
+
+    /* ---------- 갤러리 (한 작품 안의 여러 이미지/영상) ---------- */
+    async function show(i, dir) {
+      if (!cur || !isOpen) return;
+      const n = cur.media.length;
+      const ni = ((i % n) + n) % n;
+      if (n < 2 || ni === gi) return;
+      const d = dir != null ? dir : i > gi ? 1 : -1;
+      gi = ni;
+      updateCount();
+      const my = ++gtoken, m = cur.media[gi];
+      await preload(visualOf(m));
+      if (my !== gtoken || !isOpen) return;
+      present(m, d, IMG_DUR() * .8);
     }
 
     // 버튼 & 제스처
     $('#dClose').addEventListener('click', () => Router.go('home'));
-    $('#gPrev').addEventListener('click', () => show(gi - 1));
-    $('#gNext').addEventListener('click', () => show(gi + 1));
-    $('#gTicks').addEventListener('click', (e) => { const b = e.target.closest('[data-g]'); if (b) show(+b.dataset.g); });
+    $('#gPrev').addEventListener('click', () => show(gi - 1, -1));
+    $('#gNext').addEventListener('click', () => show(gi + 1, 1));
     const step = (d) => {
       if (!cur) return;
       const l = Carousel.list().length ? Carousel.list() : projects;
       let i = l.findIndex((p) => p.id === cur.id);
-      if (i < 0) i = 0; else i = (i + d + l.length) % l.length;
+      i = i < 0 ? 0 : (i + d + l.length) % l.length;
+      nextDir = d;
       Carousel.ensureVisibleId(l[i].id);
       Router.go('work-' + l[i].id);
     };
@@ -697,15 +924,16 @@
     stage.addEventListener('pointerup', (e) => {
       if (gx === null) return;
       const dx = e.clientX - gx; gx = null;
-      if (Math.abs(dx) > 40) show(gi + (dx < 0 ? 1 : -1));
+      if (Math.abs(dx) > 40) show(gi + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
     });
     stage.addEventListener('pointercancel', () => { gx = null; });
 
     return {
-      open, close, show,
+      open, close,
       setSource(el) { source = el; },
       get isOpen() { return isOpen; },
-      next: () => show(gi + 1), prev: () => show(gi - 1),
+      next: () => show(gi + 1, 1),
+      prev: () => show(gi - 1, -1),
     };
   })();
 
@@ -750,6 +978,8 @@
       body.dataset.view = v;
       views.forEach((el) => {
         const on = el.dataset.view === v;
+        // 들어오는 페이지는 아래(+12px)에서 시작하도록 위치를 먼저 잡아 둠
+        if (on && !el.classList.contains('is-active')) { el.classList.add('is-pre'); void el.offsetWidth; el.classList.remove('is-pre'); }
         el.classList.toggle('is-active', on);
         el.inert = !on;
         el.setAttribute('aria-hidden', String(!on));
@@ -899,10 +1129,130 @@
     if (e.key === 'ArrowLeft') { e.preventDefault(); Detail.prev(); }
   });
 
-  // 하단 도크 높이를 CSS 변수로 전달 (HOME 영역 높이 계산용)
-  new ResizeObserver(([entry]) => {
-    root.style.setProperty('--dock-h', Math.ceil(entry.target.getBoundingClientRect().height) + 'px');
-  }).observe($('#dock'));
+
+
+  /* ======================================================================
+     6-1. 상세 화면 하단 캐러셀: 서랍(Drawer)처럼 접히고 펼쳐짐
+     ----------------------------------------------------------------------
+     · 하나의 스프링 값(d: 0=펼침, 1=접힘)으로 "캐러셀 위치"와 "작품 영역 높이"를
+       같은 프레임에 함께 바꿔요 → 따로 움직이거나 어긋나지 않음
+     · 도중에 방향이 바뀌어도 현재 위치·속도에서 자연스럽게 이어짐
+     · 마우스 감지는 움직이는 요소가 아니라 "고정된 화면 영역"으로 판단해서
+       하단바가 반복해서 열리고 닫히는 현상을 막아요
+         - 여는 영역: 화면 맨 아래 약 30px (들어오는 순간에만 열림)
+         - 유지 영역: 캐러셀 전체 높이 (벗어나면 400ms 후 접힘)
+     ====================================================================== */
+  const Dock = (() => {
+    const inner = $('#dockInner');
+    const peek = $('#peek');
+    const view = $('#view-home');
+    const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const OPEN_DELAY = 500;    // 상세 진입 후 접히기까지(ms)
+    const LEAVE_DELAY = 400;   // 마우스가 벗어난 뒤 접히기까지(ms)
+    let dockH = inner.offsetHeight || 220;
+    let peekH = cssNum('--peek-h', 25);
+    let collapsed = false, timer = 0, timerForce = false, wasHot = false;
+
+    // d·p 값을 실제 화면에 반영 (transform + 작품 영역 아래 경계)
+    function apply() {
+      const d = dS.value, p = pS.value;
+      inner.style.transform = d > 0.0005 ? `translate3d(0,${(d * dockH).toFixed(2)}px,0)` : '';
+      view.style.bottom = (dockH * (1 - d) + peekH * p).toFixed(2) + 'px';
+      peek.style.opacity = p.toFixed(3);
+      peek.style.visibility = p < 0.01 ? 'hidden' : 'visible';
+    }
+    const omega = 5.2 / Math.max(.2, cssNum('--t-dock', .65));   // --t-dock 으로 속도 조절
+    const dS = spring(0, apply, omega);   // 접힘 정도
+    const pS = spring(0, apply, omega);   // PROJECT INDEX 트리거 표시 정도
+    apply();
+
+    new ResizeObserver(() => {
+      dockH = inner.offsetHeight;
+      peekH = cssNum('--peek-h', 25);
+      root.style.setProperty('--dock-h', dockH + 'px');
+      apply();
+    }).observe(inner);
+
+    const active = () => Detail.isOpen && Router.view === 'home';
+    const keyFocusInside = () => {
+      const a = document.activeElement;
+      return inner.contains(a) && a.matches(':focus-visible');
+    };
+
+    function setCollapsed(c) {
+      if (c === collapsed) return;
+      collapsed = c;
+      dS.to(c ? 1 : 0);
+      body.classList.toggle('dock-collapsed', c);
+      peek.setAttribute('aria-expanded', String(!c));
+      Carousel.setHidden(c);
+      if (c) Cursor.mode(null);
+    }
+    function cancel() { clearTimeout(timer); timer = 0; timerForce = false; }
+    // ms 뒤 접기. force=true면 마우스 위치와 상관없이 접음 (작품을 고른 직후)
+    function schedule(ms, force = false) {
+      if (timer && (timerForce || !force)) return;   // 이미 예약됨 → 미루지 않음
+      clearTimeout(timer);
+      timerForce = force;
+      const run = () => {
+        timer = 0;
+        if (!active() || collapsed) { timerForce = false; return; }
+        if (Carousel.isBusy()) { timer = setTimeout(run, 250); return; }   // 드래그 중이면 보류
+        if (!force && keyFocusInside()) { timerForce = false; return; }
+        timerForce = false;
+        setCollapsed(true);
+      };
+      timer = setTimeout(run, ms);
+    }
+    function open() { cancel(); if (active()) setCollapsed(false); }
+
+    /* 마우스: 고정된 화면 영역으로 판단 */
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || !active()) return;
+      const H = innerHeight;
+      const hot = e.clientY >= H - peekH - 6;            // 여는 영역
+      const stay = e.clientY >= H - dockH - peekH;        // 유지 영역
+      if (collapsed) { if (hot && !wasHot) open(); }      // 들어오는 순간에만 열기
+      else if (stay) { if (timer && !timerForce) cancel(); }
+      else if (!Carousel.isBusy()) schedule(LEAVE_DELAY);
+      wasHot = hot;
+    }, { passive: true });
+    document.documentElement.addEventListener('mouseleave', () => {
+      wasHot = false;
+      if (active() && !collapsed) schedule(LEAVE_DELAY);
+    });
+    // 드래그가 끝난 순간 커서가 캐러셀 밖이면 접기
+    Carousel.onRelease((e) => {
+      if (!active() || e.pointerType !== 'mouse') return;
+      if (e.clientY < innerHeight - dockH - peekH) schedule(LEAVE_DELAY);
+    });
+
+    /* 터치·키보드: PROJECT INDEX를 눌러서 열고 닫기 */
+    peek.addEventListener('click', (e) => {
+      if (!active()) return;
+      if (collapsed) open();
+      else if (!canHover || e.detail === 0) { cancel(); setCollapsed(true); }
+    });
+    // 모바일: 캐러셀 바깥을 터치하면 접기
+    document.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || !active() || collapsed) return;
+      if (!inner.contains(e.target)) { cancel(); setCollapsed(true); }
+    }, true);
+    inner.addEventListener('focusin', (e) => { if (active() && e.target.matches(':focus-visible')) open(); });
+    inner.addEventListener('focusout', (e) => {
+      if (active() && !inner.contains(e.relatedTarget)) schedule(LEAVE_DELAY);
+    });
+
+    return {
+      get collapsed() { return collapsed; },
+      // HOME → 상세: 트리거 표시 + 잠시 후 접기
+      enterDetail() { cancel(); pS.to(1); schedule(OPEN_DELAY, true); },
+      // 상세에서 다른 작품 선택: 펼쳐져 있었다면 잠시 후 다시 접기
+      onSwitch() { if (!collapsed) { cancel(); schedule(OPEN_DELAY, true); } },
+      // 상세 → HOME: 다시 펼치고 트리거 숨김
+      leaveDetail() { cancel(); pS.to(0); setCollapsed(false); },
+    };
+  })();
 
 
   /* ======================================================================
